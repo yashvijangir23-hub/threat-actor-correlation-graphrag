@@ -1,0 +1,10 @@
+# CTI blog / advisory feeds. URLs are public RSS/Atom endpoints at time of writing; verify and edit freely.
+# Respect each site's terms of service and robots.txt; only short snippets are stored.
+feeds:
+  - {name: thehackernews.com,  url: "https://feeds.feedburner.com/TheHackersNews"}
+  - {name: bleepingcomputer.com, url: "https://www.bleepingcomputer.com/feed/"}
+  - {name: unit42.paloaltonetworks.com, url: "https://unit42.paloaltonetworks.com/feed/"}
+  - {name: securelist.com, url: "https://securelist.com/feed/"}
+  - {name: microsoft.com, url: "https://www.microsoft.com/en-us/security/blog/feed/"}
+  - {name: cloud.google.com, url: "https://cloudblog.withgoogle.com/topics/threat-intelligence/rss/"}
+  - {name: cisa.gov, url: "https://www.cisa.gov/cybersecurity-advisories/all.xml"}

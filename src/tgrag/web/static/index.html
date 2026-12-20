@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Threat Actor GraphRAG</title>
+<style>
+:root{--bg:#fff;--panel:#f6f7f9;--line:#dfe2e8;--text:#1a1d24;--mut:#667085;--acc:#3e63dd;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#12141a;--panel:#1b1e26;--line:#2d313c;--text:#e8eaf0;--mut:#98a2b3;--acc:#7c93ff}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column}
+header{display:flex;gap:16px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--line)}
+header h1{font-size:15px;margin:0}header .st{color:var(--mut);font-size:12px;margin-left:auto}
+nav button{background:none;border:0;padding:6px 12px;color:var(--mut);cursor:pointer;border-radius:6px;font:inherit}
+nav button.on{background:var(--panel);color:var(--text);font-weight:600}
+main{flex:1;min-height:0;display:flex}.tab{display:none;flex:1;min-width:0}.tab.on{display:flex}
+aside{width:300px;border-right:1px solid var(--line);padding:12px;overflow:auto;background:var(--panel)}
+aside.r{border-right:0;border-left:1px solid var(--line);width:340px}
+input,textarea,button.p{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);font:inherit}
+button.p{background:var(--acc);color:#fff;border:0;cursor:pointer;margin-top:8px}label{display:block;margin:12px 0 4px;color:var(--mut);font-size:12px}
+.sug div,.row{padding:6px 8px;border-radius:6px;cursor:pointer;display:flex;gap:6px;align-items:center}.sug div:hover,.row:hover{background:var(--line)}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}.chip{display:inline-block;background:var(--line);border-radius:10px;padding:1px 8px;margin:2px 2px 0 0;font-size:12px}
+.bar{height:4px;background:var(--line);border-radius:2px;width:50px;flex:none}.bar i{display:block;height:100%;background:var(--acc);border-radius:2px}
+canvas{flex:1;min-width:0;width:100%;height:100%;display:block}.cv{flex:1;position:relative;min-width:0}
+.legend{position:absolute;left:10px;bottom:10px;font-size:12px;color:var(--mut);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.legend span{margin-right:10px;white-space:nowrap}.pad{padding:20px;overflow:auto;flex:1;max-width:900px;margin:0 auto}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}pre{white-space:pre-wrap;background:var(--panel);padding:12px;border-radius:8px;overflow:auto}
+h3{margin:14px 0 6px}small,.mut{color:var(--mut)}.err{color:#e5484d}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media(max-width:900px){main{flex-direction:column}aside,aside.r{width:100%;max-height:35vh;border:0}.cv{min-height:50vh}}
+</style></head><body>
+<header><h1>🕸 Threat Actor GraphRAG</h1>
+<nav><button data-t="explore" class="on">Explore</button><button data-t="compare">Compare</button><button data-t="ask">Ask</button></nav>
+<span class="st" id="stats"></span></header>
+<main>
+<section class="tab on" id="explore">
+ <aside>
+  <label>Search actor, campaign, tool, CVE, technique</label><input id="q" placeholder="e.g. APT41, Wicked Panda, Cobalt Strike" autocomplete="off">
+  <div class="sug" id="sug"></div><label>Quick start</label><div id="feat"></div>
+  <label>Evaluate as of date <small>(confidence decays over time)</small></label><input type="date" id="asof">
+  <label>Minimum confidence: <b id="mcv">0.10</b></label><input type="range" id="minc" min="0" max="0.9" step="0.05" value="0.1" style="padding:0">
+  <label>Depth</label><select id="hops" style="width:100%;padding:8px"><option value="1">1 hop</option><option value="2">2 hops</option></select>
+  <p class="mut" style="font-size:12px">Click a node to re-center. Click an edge to see its evidence and decay. Edge opacity = confidence.</p>
+ </aside>
+ <div class="cv"><canvas id="cv"></canvas><div class="legend" id="legend"></div></div>
+ <aside class="r" id="panel"><p class="mut">Select an entity to see details.</p></aside>
+</section>
+<section class="tab" id="compare"><div class="pad">
+ <div class="two"><div><label>Actor A</label><input id="ca" value="APT41"></div><div><label>Actor B</label><input id="cb" value="Lazarus Group"></div></div>
+ <button class="p" id="cgo">Compare</button><div id="cres"></div></div></section>
+<section class="tab" id="ask"><div class="pad">
+ <label>Question</label><textarea id="qq" rows="3">Which CVEs has Wicked Panda exploited, and which other actors look similar?</textarea>
+ <button class="p" id="ago">Ask</button><div id="ares"></div></div></section>
+</main>
+<script>
+const $=s=>document.querySelector(s),C={threat_actor:'#e5484d',campaign:'#f5a524',technique:'#3e8ef7',software:'#7c5cff',vulnerability:'#17a673',report:'#8b8d98'};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const api=async(p,o)=>{const r=await fetch(p,o);if(!r.ok)throw new Error((await r.json().catch(()=>({}))).detail||r.statusText);return r.json()};
+const qs=o=>new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([,v])=>v!==''&&v!=null))).toString();
+const opts=()=>({as_of:$('#asof').value,min_conf:$('#minc').value});
+$('#legend').innerHTML=Object.entries(C).map(([k,v])=>`<span><i class="dot" style="display:inline-block;background:${v}"></i> ${k.replace('_',' ')}</span>`).join('');
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,.tab').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('#'+b.dataset.t).classList.add('on');resize()});
+// ---- graph canvas
+const cv=$('#cv'),ctx=cv.getContext('2d');let N=[],E=[],byId={},hover=null,cur=null,alpha=0,raf=0,W=0,H=0;
+function resize(){const r=cv.parentElement.getBoundingClientRect(),d=devicePixelRatio||1;W=r.width;H=r.height;cv.width=W*d;cv.height=H*d;ctx.setTransform(d,0,0,d,0,0);draw()}
+addEventListener('resize',resize);
+function layout(g){byId={};N=g.nodes.map((n,i)=>{const a=i*2.4,r=n.center?0:60+Math.sqrt(i)*30;const o={...n,x:W/2+Math.cos(a)*r,y:H/2+Math.sin(a)*r,vx:0,vy:0};byId[n.key]=o;return o});
+ E=g.edges.map(e=>({...e,a:byId[e.s],b:byId[e.o]}));alpha=1;cancelAnimationFrame(raf);tick()}
+function tick(){const k=N.length>60?60:80;
+ for(const a of N)for(const b of N){if(a===b)continue;let dx=a.x-b.x,dy=a.y-b.y,d2=dx*dx+dy*dy+.01;if(d2<90000){const f=900/d2*alpha;a.vx+=dx*f;a.vy+=dy*f}}
+ for(const e of E){const dx=e.b.x-e.a.x,dy=e.b.y-e.a.y,d=Math.hypot(dx,dy)||1,f=(d-k*(2.2-e.conf))*.02*alpha;e.a.vx+=dx/d*f*d*.1;e.a.vy+=dy/d*f*d*.1;e.b.vx-=dx/d*f*d*.1;e.b.vy-=dy/d*f*d*.1}
+ for(const n of N){n.vx+=(W/2-n.x)*.004*alpha;n.vy+=(H/2-n.y)*.004*alpha;n.vx*=.8;n.vy*=.8;if(n.center){n.x=W/2;n.y=H/2}else{n.x+=n.vx;n.y+=n.vy}n.x=Math.max(20,Math.min(W-20,n.x));n.y=Math.max(20,Math.min(H-20,n.y))}
+ alpha*=.985;draw();if(alpha>.02)raf=requestAnimationFrame(tick)}
+function draw(){ctx.clearRect(0,0,W,H);
+ for(const e of E){ctx.globalAlpha=.12+.88*e.conf;ctx.strokeStyle=e===hover?.edge?'#3e63dd':'#8b8d98';ctx.lineWidth=1+2.5*e.conf;ctx.beginPath();ctx.moveTo(e.a.x,e.a.y);ctx.lineTo(e.b.x,e.b.y);ctx.stroke()}
+ ctx.globalAlpha=1;ctx.font='12px system-ui';ctx.textBaseline='middle';
+ for(const n of N){const r=n.center?14:8;ctx.fillStyle=C[n.type]||'#999';ctx.beginPath();ctx.arc(n.x,n.y,r,0,7);ctx.fill();
+  if(n===hover?.node||n.center||N.length<26){ctx.fillStyle=getComputedStyle(document.body).color;ctx.fillText(n.name.slice(0,28),n.x+r+3,n.y)}}}
+function pick(ev){const r=cv.getBoundingClientRect(),x=ev.clientX-r.left,y=ev.clientY-r.top;
+ for(const n of N)if(Math.hypot(n.x-x,n.y-y)<(n.center?16:10))return{node:n};
+ let best=null,bd=6;for(const e of E){const dx=e.b.x-e.a.x,dy=e.b.y-e.a.y,l=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((x-e.a.x)*dx+(y-e.a.y)*dy)/l)),d=Math.hypot(e.a.x+t*dx-x,e.a.y+t*dy-y);if(d<bd){bd=d;best=e}}
+ return best?{edge:best}:null}
+cv.onmousemove=ev=>{hover=pick(ev);cv.style.cursor=hover?'pointer':'default';if(alpha<.02)draw()};
+cv.onclick=ev=>{const h=pick(ev);if(h?.node)load(h.node.key);else if(h?.edge)showEdge(h.edge)};
+// ---- data
+async function load(key){cur=key;try{const o=opts();
+ const [g,e]=await Promise.all([api('/api/graph?'+qs({key,hops:$('#hops').value,...o})),api('/api/entity?'+qs({key,...o}))]);
+ resize();layout(g);renderPanel(e)}catch(x){$('#panel').innerHTML=`<p class="err">${esc(x.message)}</p>`}}
+const dot=t=>`<i class="dot" style="background:${C[t]||'#999'}"></i>`;
+function renderPanel(e){const conn=e.connections.map(c=>`<div class="row" data-k="${esc(c.key)}">${dot(c.type)}<span style="flex:1">${esc(c.name)} <small>${c.outgoing?'':'← '}${c.predicate}</small></span><span class="bar"><i style="width:${c.conf*100}%"></i></span><small>${c.conf.toFixed(2)}</small></div>`).join('')||'<p class="mut">No connections above threshold.</p>';
+ const rel=e.related.map(r=>`<div class="row" data-k="${esc(r.key)}">${dot(r.type)}<span style="flex:1">${esc(r.name)}</span><small>sim ${r.similarity.toFixed(2)}</small></div>`).join('');
+ $('#panel').innerHTML=`<h2 style="margin:0">${esc(e.name)}</h2><small>${e.type.replace('_',' ')} · ${esc(Object.values(e.ids).flat().join(', '))}</small>
+ <div>${e.aliases.slice(0,16).map(a=>`<span class="chip">${esc(a)}</span>`).join('')}</div>
+ ${e.merged_from.length?`<p class="mut" style="font-size:12px">Merged from: ${esc(e.merged_from.join(', '))}</p>`:''}
+ ${e.attrs.cvss!=null?`<p><b>CVSS ${e.attrs.cvss}</b> ${esc(e.attrs.severity||'')} ${e.attrs.known_exploited?'· <b>CISA KEV</b>':''}</p>`:''}
+ <p>${esc(e.description.slice(0,500))}${e.description.length>500?'…':''}</p>
+ ${rel?`<h3>Similar</h3>${rel}`:''}<h3>Connections</h3>${conn}<div id="edgebox"></div>`;
+ $('#panel').querySelectorAll('[data-k]').forEach(r=>r.onclick=()=>load(r.dataset.k))}
+async function showEdge(e){try{const d=await api('/api/edge?'+qs({s:e.s,p:e.p,o:e.o,as_of:$('#asof').value}));
+ const rows=d.evidence.map(r=>`<tr><td>${esc(r.group)}</td><td>${r.observed_at}</td><td>${r.age_days}d</td><td>${r.score}</td></tr><tr><td colspan="4"><small>${esc(r.snippet)}</small></td></tr>`).join('');
+ $('#edgebox').innerHTML=`<h3>Evidence</h3><p><b>${esc(d.subject.name)}</b> ${d.predicate} <b>${esc(d.object.name)}</b> — confidence <b>${d.confidence}</b></p><table><tr><th>Source</th><th>Seen</th><th>Age</th><th>Score</th></tr>${rows}</table>`;
+ $('#edgebox').scrollIntoView({behavior:'smooth'})}catch(x){$('#edgebox').innerHTML=`<p class="err">${esc(x.message)}</p>`}}
+let t0;$('#q').oninput=()=>{clearTimeout(t0);t0=setTimeout(async()=>{const q=$('#q').value.trim();if(q.length<2){$('#sug').innerHTML='';return}
+ const r=await api('/api/search?'+qs({q}));$('#sug').innerHTML=r.map(x=>`<div data-k="${esc(x.key)}">${dot(x.type)}<span>${esc(x.name)} <small>${esc(x.aliases.join(', '))}</small></span></div>`).join('');
+ $('#sug').querySelectorAll('div').forEach(d=>d.onclick=()=>{$('#sug').innerHTML='';load(d.dataset.k)})},180)};
+$('#q').onkeydown=e=>{if(e.key==='Enter'){const f=$('#sug div');if(f)f.click()}};
+$('#minc').oninput=()=>{$('#mcv').textContent=(+$('#minc').value).toFixed(2)};
+['#minc','#asof','#hops'].forEach(s=>$(s).onchange=()=>cur&&load(cur));
+// ---- compare / ask
+$('#cgo').onclick=async()=>{const el=$('#cres');el.innerHTML='<p class="mut">Comparing…</p>';try{const d=await api('/api/compare?'+qs({a:$('#ca').value,b:$('#cb').value,as_of:$('#asof').value}));
+ el.innerHTML=`<h3>${esc(d.a.name)} vs ${esc(d.b.name)}</h3><p>Confidence-weighted similarity: <b>${d.similarity}</b> <small>(only ${esc(d.a.name)}: ${d.only_a} · only ${esc(d.b.name)}: ${d.only_b})</small></p>
+ <table><tr><th>Shared</th><th>Type</th><th>Joint conf.</th></tr>${d.shared.map(s=>`<tr><td>${dot(s.type)} ${esc(s.name)}</td><td>${s.type}</td><td>${s.conf}</td></tr>`).join('')||'<tr><td colspan=3>Nothing shared above threshold.</td></tr>'}</table>`}catch(x){el.innerHTML=`<p class="err">${esc(x.message)}</p>`}};
+$('#ago').onclick=async()=>{const el=$('#ares');el.innerHTML='<p class="mut">Thinking…</p>';try{const d=await api('/api/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({question:$('#qq').value,as_of:$('#asof').value||null})});
+ el.innerHTML=`<h3>Answer</h3><pre>${esc(d.answer)}</pre><h3>Linked entities</h3>${d.entities.map(e=>`<span class="chip">${esc(e)}</span>`).join('')||'<small>none</small>'}
+ <h3>Sources</h3>${d.sources.map(s=>`<div>${s.url?`<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`:esc(s.title)} <small>${s.source}</small></div>`).join('')}`}catch(x){el.innerHTML=`<p class="err">${esc(x.message)}</p>`}};
+// ---- boot
+(async()=>{const s=await api('/api/stats');$('#stats').textContent=`${s.nodes.toLocaleString()} nodes · ${s.edges.toLocaleString()} edges`;
+ const f=await api('/api/featured');$('#feat').innerHTML=f.map(x=>`<span class="chip" style="cursor:pointer" data-k="${esc(x.key)}">${esc(x.name)}</span>`).join('');
+ $('#feat').querySelectorAll('[data-k]').forEach(c=>c.onclick=()=>load(c.dataset.k));resize();if(f[0])load(f[0].key)})();
+</script></body></html>

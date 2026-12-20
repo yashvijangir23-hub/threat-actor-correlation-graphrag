@@ -1,0 +1,9 @@
+# Aliases that collide with ordinary words; matched case-sensitively and only when exactly cased.
+Pony
+Rover
+Cobian
+Bad Rabbit
+Gold
+Out1
+Zox
+Rocket

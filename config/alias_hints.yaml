@@ -1,0 +1,8 @@
+# Analyst-curated merge hints. Each group lists names that refer to the SAME canonical entity.
+# These override the "never merge two ATT&CK-ID'd groups on a shared alias" safety rule,
+# and the resulting edges are recorded as curated evidence. Keep this list conservative and sourced.
+merge_groups:
+  - type: threat_actor
+    canonical: APT41
+    names: [APT41, Wicked Panda, Winnti Group, Brass Typhoon, BARIUM]
+    note: Public reporting (Mandiant, CrowdStrike, Microsoft) treats these as overlapping/identical clusters; ATT&CK tracks Winnti Group separately.

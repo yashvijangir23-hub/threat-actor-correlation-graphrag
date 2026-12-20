@@ -1,0 +1,44 @@
+paths:
+  cache_dir: .cache
+  store_dir: store
+
+mitre:
+  # Local path OR URL of an ATT&CK STIX 2.1 bundle (downloaded + cached if a URL)
+  source: https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json
+  include_software: true
+
+nvd:
+  base_url: https://services.nvd.nist.gov/rest/json/cves/2.0
+  max_cves: 300          # cap on CVE lookups per build (rate limits!)
+
+blogs:
+  feeds_file: config/feeds.yaml
+  max_articles_per_feed: 15
+  request_delay_seconds: 2.0
+
+resolution:
+  hints_file: config/alias_hints.yaml
+  fuzzy_threshold: 0.93
+
+scoring:
+  # base reliability of each source type
+  base_weight: {mitre: 0.90, nvd: 0.95, blog: 0.50, curated: 0.70}
+  # decayed evidence never drops below floor * base_weight (curated KBs do not evaporate)
+  floor:       {mitre: 0.50, nvd: 0.80, blog: 0.0,  curated: 0.50}
+  # half-life in days by relationship type
+  half_life_days: {uses: 1095, attributed_to: 1825, exploits: 730, mentions: 365,
+                   subtechnique_of: 36500, overlaps_with: 3650}
+
+analysis:
+  article_level_weight: 0.6   # weight scale for article-wide (not same-paragraph) links
+
+retrieval:
+  embedder: hashing          # hashing | sentence-transformers
+  top_k_docs: 8
+  graph_hops: 2
+  min_confidence: 0.10
+
+llm:
+  provider: auto             # auto | anthropic | offline
+  model: claude-sonnet-5-5
+  max_tokens: 1200
